@@ -29,6 +29,8 @@ const winrt::hstring kDurableKind = L"Durable";
 
 // Kept alive for the lifetime of the app; the handler runs Store coroutines.
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_channel;
+std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+    g_device_channel;
 HWND g_hwnd = nullptr;
 
 using FlMethodResult = flutter::MethodResult<flutter::EncodableValue>;
@@ -112,6 +114,41 @@ winrt::fire_and_forget HandleIsActive(
   result->Success(flutter::EncodableValue(active));
 }
 
+// Trades our server's ticket for a Store ID key: a text signed by Microsoft
+// that stands for the person signed in to the Microsoft Store. The server asks
+// Microsoft with it whether their subscription is running.
+winrt::fire_and_forget HandleGetCustomerKey(
+    std::string ticket,
+    std::string user_id,
+    std::shared_ptr<FlMethodResult> result) {
+  winrt::apartment_context ui_thread;
+  std::string key;
+  try {
+    StoreContext context = GetContext();
+    winrt::hstring value = co_await context.GetCustomerPurchaseIdAsync(
+        winrt::to_hstring(ticket), winrt::to_hstring(user_id));
+    key = ToUtf8(value);
+  } catch (...) {
+    key.clear();
+  }
+  co_await ui_thread;
+  result->Success(flutter::EncodableValue(key));
+}
+
+// The PC's own ID, the same for every install and every Windows account on it.
+// Only a hash of it ever leaves the app (access_service.dart): it is what the
+// free trial's start date is kept under.
+std::string MachineId() {
+  wchar_t value[64] = {};
+  DWORD size = sizeof(value);
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Cryptography",
+                   L"MachineGuid", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                   nullptr, value, &size) != ERROR_SUCCESS) {
+    return std::string();
+  }
+  return winrt::to_string(value);
+}
+
 // Returns the localized formatted price of the add-on, or null on failure.
 winrt::fire_and_forget HandleGetPrice(
     std::string product_id,
@@ -180,12 +217,30 @@ void RegisterMsStoreChannel(flutter::FlutterEngine* engine, HWND hwnd) {
         const std::string& method = call.method_name();
         if (method == "isSubscriptionActive") {
           HandleIsActive(shared_result);
+        } else if (method == "getCustomerKey") {
+          HandleGetCustomerKey(GetStringArg(call.arguments(), "ticket"),
+                               GetStringArg(call.arguments(), "userId"),
+                               shared_result);
         } else if (method == "getPrice") {
           HandleGetPrice(product_id, shared_result);
         } else if (method == "purchaseSubscription") {
           HandlePurchase(product_id, shared_result);
         } else {
           shared_result->NotImplemented();
+        }
+      });
+
+  g_device_channel =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          engine->messenger(), "cryptkeep/device",
+          &flutter::StandardMethodCodec::GetInstance());
+  g_device_channel->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<FlMethodResult> result) {
+        if (call.method_name() == "id") {
+          result->Success(flutter::EncodableValue(MachineId()));
+        } else {
+          result->NotImplemented();
         }
       });
 }

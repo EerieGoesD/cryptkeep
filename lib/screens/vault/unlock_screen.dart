@@ -10,7 +10,7 @@ import '../../services/biometric_service.dart';
 import '../../services/migration_service.dart';
 import '../../widgets/app_version_footer.dart';
 import '../auth/login_screen.dart';
-import 'vault_screen.dart';
+import 'vault_gate.dart';
 
 class UnlockScreen extends StatefulWidget {
   const UnlockScreen({super.key});
@@ -58,7 +58,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
       await context.read<AppState>().unlock(key);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const VaultScreen()),
+        MaterialPageRoute(builder: (_) => const VaultGate()),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -140,7 +140,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const VaultScreen()),
+        MaterialPageRoute(builder: (_) => const VaultGate()),
       );
     } catch (_) {
       if (!mounted) return;

@@ -1,21 +1,21 @@
 import 'dart:async';
 
-import '../../utils/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app.dart';
-import '../../config.dart';
 import '../../models/category.dart';
 import '../../models/vault_entry.dart';
 import '../../providers/app_state.dart';
 import '../../services/app_settings_service.dart';
-import '../../services/kdbx_export_service.dart';
+import '../../services/access_service.dart';
 import '../../services/premium_service.dart';
+import '../../services/store.dart';
 import '../../services/vault_service.dart';
 import '../auth/login_screen.dart';
 import 'add_edit_entry_screen.dart';
 import 'entry_detail_screen.dart';
+import 'export_vault.dart';
 import 'import_screen.dart';
 import 'faq_screen.dart';
 import 'manage_categories_screen.dart';
@@ -58,7 +58,7 @@ class _VaultScreenState extends State<VaultScreen> {
   void initState() {
     super.initState();
     _load();
-    _refreshEntitlement();
+    AccessService.instance.addListener(_onAccess);
     _loadSiteIconSetting();
     _searchCtrl.addListener(() => setState(() {}));
   }
@@ -68,13 +68,14 @@ class _VaultScreenState extends State<VaultScreen> {
     if (mounted) setState(() => _siteIcons = enabled);
   }
 
-  Future<void> _refreshEntitlement() async {
-    await PremiumService.refreshStoreEntitlement();
+  /// The subscription started, or the trial's days changed.
+  void _onAccess() {
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    AccessService.instance.removeListener(_onAccess);
     _searchCtrl.dispose();
     _notifTimer?.cancel();
     super.dispose();
@@ -143,8 +144,6 @@ class _VaultScreenState extends State<VaultScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const PremiumScreen()),
     );
-    if (!mounted) return;
-    await PremiumService.refreshStoreEntitlement();
     if (mounted) setState(() {});
   }
 
@@ -162,99 +161,13 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   Future<void> _exportKdbx() async {
-    if (_entries.isEmpty) {
-      _showNotification('No entries to export');
-      return;
-    }
-
-    final passwordCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-    bool obscure = true;
-
-    final exportPassword = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1A1A2E),
-          title: const Text('Export Vault'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Set a password to protect the exported .kdbx file.',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: passwordCtrl,
-                obscureText: obscure,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      obscure ? Icons.visibility_off : Icons.visibility,
-                      color: const Color(0xFF94A3B8),
-                    ),
-                    onPressed: () => setDialogState(() => obscure = !obscure),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: confirmCtrl,
-                obscureText: obscure,
-                decoration: const InputDecoration(labelText: 'Confirm Password'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                final pw = passwordCtrl.text;
-                if (pw.isEmpty) return;
-                if (pw != confirmCtrl.text) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('Passwords do not match')),
-                  );
-                  return;
-                }
-                Navigator.pop(ctx, pw);
-              },
-              child: const Text('Export'),
-            ),
-          ],
-        ),
-      ),
+    final said = await exportVault(
+      context,
+      _entries,
+      context.read<AppState>().categories,
+      onStart: () => _showNotification('Exporting...'),
     );
-    passwordCtrl.dispose();
-    confirmCtrl.dispose();
-    if (exportPassword == null || !mounted) return;
-
-    _showNotification('Exporting...');
-    try {
-      final categories = context.read<AppState>().categories;
-      final bytes = await KdbxExportService.export(
-        entries: _entries,
-        categories: categories,
-        password: exportPassword,
-      );
-
-      final saved = await saveFileBytes('cryptkeep_export.kdbx', bytes);
-
-      if (!mounted) return;
-      if (saved) {
-        _showNotification('Exported ${_entries.length} entries');
-      }
-    } catch (e) {
-      if (!mounted) return;
-      debugPrint('Export error: $e');
-      _showNotification('Export failed');
-    }
+    if (said != null && mounted) _showNotification(said);
   }
 
   Future<void> _signOut() async {
@@ -580,7 +493,7 @@ class _VaultScreenState extends State<VaultScreen> {
                   const Icon(Icons.shield_outlined, size: 18),
                   const SizedBox(width: 10),
                   const Text('Password Health'),
-                  if (!kProIncluded) ...[
+                  if (!PremiumService.isPremium()) ...[
                     const SizedBox(width: 6),
                     const Text('PRO', style: TextStyle(
                       fontSize: 9,
@@ -589,13 +502,15 @@ class _VaultScreenState extends State<VaultScreen> {
                     )),
                   ],
                 ])),
-            if (!kProIncluded)
-              const PopupMenuItem(
+            if (Store.current != Store.none)
+              PopupMenuItem(
                   value: 'premium',
                   child: Row(children: [
-                    Icon(Icons.workspace_premium, size: 18, color: Color(0xFFFFD700)),
-                    SizedBox(width: 10),
-                    Text('CryptKeep Pro'),
+                    const Icon(Icons.workspace_premium, size: 18, color: Color(0xFFFFD700)),
+                    const SizedBox(width: 10),
+                    Text(AccessService.instance.subscribed
+                        ? 'Subscription'
+                        : 'Subscribe'),
                   ])),
             const PopupMenuDivider(),
             const PopupMenuItem(

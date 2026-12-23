@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../app.dart';
 import '../../models/vault_entry.dart';
+import '../../services/access_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/migration_service.dart';
 import '../../services/passkey_service.dart';
@@ -94,6 +95,11 @@ class _PasskeyScreenState extends State<PasskeyScreen> {
 
     if (supabase.auth.currentUser?.email == null) {
       _fail('Open CryptKeep and sign in first.');
+      return;
+    }
+
+    if (!await AccessService.instance.mayAnswer()) {
+      _fail('Your free trial has ended. Open CryptKeep to subscribe.');
       return;
     }
 

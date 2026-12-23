@@ -39,6 +39,22 @@ class MsStoreService {
     }
   }
 
+  /// A text signed by Microsoft that stands for the person signed in to the
+  /// Microsoft Store. Our server asks Microsoft with it which subscriptions
+  /// they have. [ticket] comes from that server.
+  static Future<String?> customerKey(String ticket, String userId) async {
+    if (!isSupported) return null;
+    try {
+      final key = await _channel.invokeMethod<String>(
+        'getCustomerKey',
+        {'ticket': ticket, 'userId': userId},
+      );
+      return (key ?? '').isEmpty ? null : key;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Launches the Store purchase flow for the given add-on. Returns a status
   /// string: 'succeeded', 'alreadyPurchased', 'notPurchased', 'networkError',
   /// 'serverError', 'productNotFound', or 'error'.

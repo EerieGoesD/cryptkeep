@@ -1,809 +1,752 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app.dart';
 import '../../config.dart';
-import '../../services/ms_store_service.dart';
-import '../../services/premium_service.dart';
+import '../../providers/app_state.dart';
+import '../../services/access_service.dart';
+import '../../services/billing_service.dart';
+import '../../services/store.dart';
+import '../../services/vault_service.dart';
+import 'export_vault.dart';
+import 'settings_screen.dart';
+
+/// Which of the purchase pages this is. One layout, filled in three ways
+/// (app_related/android/android_user-experience.txt, THE PURCHASE SCREENS).
+enum PlanPage {
+  /// The trial was never started. No way out.
+  start,
+
+  /// The trial is over and nothing is paid. No way out.
+  ended,
+
+  /// Opened from the app, or once per launch during the trial. Has a cross.
+  offer,
+}
+
+const _bg = Color(0xFF0A0A12);
+const _card = Color(0xFF1A1A2E);
+const _primary = Color(0xFF8B5CF6);
+const _light = Color(0xFFB79CFB);
+const _text = Color(0xFFE2E8F0);
+const _muted = Color(0xFF94A3B8);
+const _line = Color(0xFF2A2A3E);
+const _danger = Color(0xFFFF6B8A);
 
 class PremiumScreen extends StatefulWidget {
-  const PremiumScreen({super.key});
+  const PremiumScreen({super.key, this.page = PlanPage.offer});
+
+  final PlanPage page;
 
   @override
   State<PremiumScreen> createState() => _PremiumScreenState();
 }
 
-class _PremiumScreenState extends State<PremiumScreen>
-    with WidgetsBindingObserver {
-  static const _googlePlayPackageName = 'com.eerie.cryptkeep';
-  static const _stripeCheckoutBaseUrl =
-      'https://buy.stripe.com/14A3cwgAc0Jc96K8X2cQU00';
+class _PremiumScreenState extends State<PremiumScreen> {
+  List<Plan> _plans = const [];
+  bool _loaded = false;
+  String _picked = kProductIdYearly;
+  bool _busy = false;
+  String? _message;
+  bool _note = false;
 
-  static const _productIds = {kProductIdMonthly, kProductIdYearly};
+  Store get _store => Store.current;
+  bool get _apple => _store == Store.apple;
 
-  bool _isPremium = false;
-  bool _checking = false;
-  bool _openingPortal = false;
-  bool _loadingBilling = false;
-  bool _purchasePending = false;
-  int _restoreAttempt = 0;
-  bool _restoreMatchedPurchase = false;
-  // in_app_purchase product details (Google Play + App Store), keyed by product ID.
-  final Map<String, ProductDetails> _storeProducts = {};
-  // Microsoft Store formatted prices, keyed by product ID.
-  final Map<String, String> _msPrices = {};
-  StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
-  String? _billingMessage;
-
-  bool get _usesGooglePlayBilling =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android &&
-      !kProIncluded;
-
-  bool get _usesAppStoreBilling =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      !kProIncluded;
-
-  // StoreKit (iOS) and Google Play (Android) both go through the in_app_purchase
-  // plugin with the same flow; only the server-side verification differs.
-  bool get _usesInAppPurchase => _usesGooglePlayBilling || _usesAppStoreBilling;
-
-  bool get _usesMsStoreBilling =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.windows &&
-      !kProIncluded;
-
-  bool get _canInteract => !_purchasePending && !_loadingBilling;
-
-  static const _features = [
-    (
-      icon: Icons.lock_clock_outlined,
-      title: 'Built-in Authenticator',
-      desc: 'Keep your two-factor codes beside each password and skip the '
-          'separate authenticator app.',
-    ),
-    (
-      icon: Icons.shield_outlined,
-      title: 'Password Health Dashboard',
-      desc: 'Find weak, reused, and old passwords across your vault.',
-    ),
-    (
-      icon: Icons.warning_amber_rounded,
-      title: 'Breach Monitoring',
-      desc: 'Check if your passwords have appeared in known data breaches.',
-    ),
-    (
-      icon: Icons.image_outlined,
-      title: 'Website Icons',
-      desc: 'Site logos instead of plain letters. Off by default, and you turn '
-          'it on in Settings.',
-    ),
-  ];
+  String get _unreachable =>
+      "Can't connect to ${_apple ? 'the App Store' : _store == Store.microsoft ? 'the Microsoft Store' : _store.label}. "
+      'Check your internet connection and try again.';
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _isPremium = PremiumService.isPremium();
-    if (_usesInAppPurchase) {
-      _initInAppPurchase();
-    } else if (_usesMsStoreBilling) {
-      _initMsStoreBilling();
-    }
-  }
-
-  Future<void> _initMsStoreBilling() async {
-    final monthly = await MsStoreService.price(kProductIdMonthly);
-    final yearly = await MsStoreService.price(kProductIdYearly);
-    final active = await PremiumService.refreshStoreEntitlement();
-    if (!mounted) return;
-    setState(() {
-      if (monthly != null) _msPrices[kProductIdMonthly] = monthly;
-      if (yearly != null) _msPrices[kProductIdYearly] = yearly;
-      _isPremium = active || _isPremium;
-    });
-  }
-
-  Future<void> _buyMsStoreSubscription(String productId) async {
-    if (_purchasePending) return;
-    setState(() {
-      _purchasePending = true;
-      _billingMessage = null;
-    });
-    final status = await MsStoreService.purchase(productId);
-    if (!mounted) return;
-    if (status == 'succeeded' || status == 'alreadyPurchased') {
-      await PremiumService.refreshStoreEntitlement();
-      if (!mounted) return;
-      setState(() {
-        _isPremium = PremiumService.isPremium();
-        _purchasePending = false;
-      });
-    } else {
-      setState(() {
-        _purchasePending = false;
-        _billingMessage = _msStoreErrorMessage(status);
-      });
-    }
-  }
-
-  String _msStoreErrorMessage(String status) {
-    switch (status) {
-      case 'notPurchased':
-        return 'Purchase canceled.';
-      case 'networkError':
-        return 'Network error. Check your connection and try again.';
-      case 'serverError':
-        return 'Microsoft Store error. Please try again later.';
-      case 'productNotFound':
-        return 'Subscription is not available yet. Please try again later.';
-      default:
-        return 'Purchase could not be completed. Please try again.';
-    }
+    AccessService.instance.addListener(_changed);
+    if (_store != Store.none) _loadPlans();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _purchaseSubscription?.cancel();
+    AccessService.instance.removeListener(_changed);
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _refreshStatus();
-    }
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _initInAppPurchase() async {
+  void _say(String? text, {bool note = false}) {
+    if (!mounted) return;
     setState(() {
-      _loadingBilling = true;
-      _billingMessage = null;
+      _message = text;
+      _note = note;
     });
+  }
 
-    _purchaseSubscription = InAppPurchase.instance.purchaseStream.listen(
-      _handlePurchaseUpdates,
-      onError: (Object error) {
-        if (!mounted) return;
-        setState(() {
-          _purchasePending = false;
-          _billingMessage = 'Purchase update failed. Please try again.';
-        });
-        debugPrint('Purchase stream error: $error');
-      },
-    );
-
+  Future<void> _loadPlans() async {
     try {
-      final available = await InAppPurchase.instance.isAvailable();
+      final plans = await BillingService.instance.plans();
       if (!mounted) return;
-
-      if (!available) {
-        setState(() {
-          _loadingBilling = false;
-          _billingMessage =
-              'In-app purchases are not available on this device.';
-        });
-        return;
-      }
-
-      final response =
-          await InAppPurchase.instance.queryProductDetails(_productIds);
-      if (!mounted) return;
-
-      if (response.error != null) {
-        setState(() {
-          _loadingBilling = false;
-          _billingMessage = 'Could not load subscription details.';
-        });
-        debugPrint('Product query error: ${response.error}');
-        return;
-      }
-
       setState(() {
-        for (final product in response.productDetails) {
-          _storeProducts[product.id] = product;
-        }
-        _loadingBilling = false;
-        if (_storeProducts.isEmpty) {
-          _billingMessage = 'Subscriptions are not active yet.';
+        _plans = plans;
+        _loaded = true;
+        if (plans.isNotEmpty && !plans.any((p) => p.id == _picked)) {
+          _picked = plans.first.id;
         }
       });
-
-      await InAppPurchase.instance.restorePurchases();
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingBilling = false;
-        _billingMessage = 'Could not initialize in-app purchases.';
-      });
-      debugPrint('In-app purchase init error: $e');
+      debugPrint('Plans: $e');
+      if (mounted) setState(() => _loaded = true);
     }
   }
 
-  Future<void> _refreshStatus() async {
-    if (_isPremium || _checking) return;
-    setState(() => _checking = true);
-    try {
-      await supabase.auth.refreshSession();
-      if (!mounted) return;
-      if (_usesMsStoreBilling) {
-        await PremiumService.refreshStoreEntitlement();
-      }
-      final nowPremium = PremiumService.isPremium();
-      if (nowPremium != _isPremium) {
-        setState(() => _isPremium = nowPremium);
-      }
-      if (_usesInAppPurchase) {
-        await InAppPurchase.instance.restorePurchases();
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-
-  void _startPolling() {
-    setState(() => _checking = true);
-    int attempts = 0;
-    const maxAttempts = 60;
-    Future.doWhile(() async {
-      await Future.delayed(const Duration(seconds: 1));
-      attempts++;
-      if (!mounted || _isPremium) return false;
-      if (attempts >= maxAttempts) {
-        if (mounted) {
-          setState(() => _checking = false);
-        }
-        return false;
-      }
-      try {
-        await supabase.auth.refreshSession();
-        if (!mounted) return false;
-        final nowPremium = PremiumService.isPremium();
-        if (nowPremium) {
-          setState(() {
-            _isPremium = true;
-            _checking = false;
-          });
-          return false;
-        }
-      } catch (_) {}
-      return mounted && !_isPremium;
+  /// One job at a time: the buttons are off while it runs.
+  Future<void> _run(Future<void> Function() job) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _message = null;
     });
+    try {
+      await job();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _handlePurchaseUpdates(List<PurchaseDetails> purchases) async {
-    for (final purchase in purchases) {
-      if (!_productIds.contains(purchase.productID)) continue;
-      _restoreMatchedPurchase = true;
+  Future<void> _startTrial() => _run(() async {
+        try {
+          await AccessService.instance.startTrial();
+        } catch (e) {
+          debugPrint('Trial: $e');
+          _say("Can't start your free trial. Check your internet connection "
+              'and try again.');
+        }
+      });
 
-      switch (purchase.status) {
-        case PurchaseStatus.pending:
-          if (mounted) {
-            setState(() {
-              _purchasePending = true;
-              _billingMessage = 'Purchase is pending.';
-            });
-          }
-          break;
-        case PurchaseStatus.purchased:
-        case PurchaseStatus.restored:
-          try {
-            final active = await _verifyStorePurchase(purchase);
-            if (active && purchase.pendingCompletePurchase) {
-              await InAppPurchase.instance.completePurchase(purchase);
+  Future<void> _subscribe() => _run(() async {
+        if (_plans.isEmpty) {
+          await _loadPlans();
+          if (_plans.isEmpty) _say(_unreachable);
+          return;
+        }
+        final outcome = await BillingService.instance.buy(_picked);
+        switch (outcome) {
+          case BuyOutcome.subscribed:
+            if (mounted && widget.page == PlanPage.offer) {
+              Navigator.of(context).pop();
             }
-            if (!mounted) return;
-            if (active) {
-              setState(() {
-                _isPremium = true;
-                _purchasePending = false;
-                _billingMessage = null;
-              });
-            } else {
-              setState(() {
-                _purchasePending = false;
-                _billingMessage =
-                    'No active subscription was found for this account.';
-              });
-            }
-          } catch (e) {
-            if (!mounted) return;
-            setState(() {
-              _purchasePending = false;
-              _billingMessage =
-                  'Subscription was purchased, but Pro activation failed.';
-            });
-            debugPrint('Premium grant error: $e');
-          }
-          break;
-        case PurchaseStatus.error:
-          if (mounted) {
-            setState(() {
-              _purchasePending = false;
-              _billingMessage =
-                  purchase.error?.message ?? 'Purchase failed.';
-            });
-          }
-          break;
-        case PurchaseStatus.canceled:
-          if (mounted) {
-            setState(() {
-              _purchasePending = false;
-              _billingMessage = 'Purchase canceled.';
-            });
-          }
-          break;
-      }
-    }
-  }
-
-  // Verifies the purchase server-side. iOS receipts go to the App Store verify
-  // function; Android tokens go to the Google Play verify function.
-  Future<bool> _verifyStorePurchase(PurchaseDetails purchase) async {
-    final token = purchase.verificationData.serverVerificationData;
-    if (token.isEmpty) {
-      throw StateError('Missing purchase verification data');
-    }
-
-    final response = _usesAppStoreBilling
-        ? await supabase.functions.invoke(
-            'verify-app-store-purchase',
-            body: {
-              'receiptData': token,
-              'productId': purchase.productID,
-            },
-          )
-        : await supabase.functions.invoke(
-            'verify-google-play-purchase',
-            body: {
-              'packageName': _googlePlayPackageName,
-              'productId': purchase.productID,
-              'purchaseToken': token,
-            },
-          );
-
-    final data = response.data;
-    if (data is! Map || data['active'] != true) {
-      return false;
-    }
-
-    await supabase.auth.refreshSession();
-    return true;
-  }
-
-  Future<void> _buyStoreSubscription(ProductDetails product) async {
-    if (_purchasePending) return;
-
-    setState(() {
-      _purchasePending = true;
-      _billingMessage = null;
-    });
-
-    try {
-      final purchaseParam = PurchaseParam(productDetails: product);
-      final started = await InAppPurchase.instance.buyNonConsumable(
-        purchaseParam: purchaseParam,
-      );
-      if (!started && mounted) {
-        setState(() {
-          _purchasePending = false;
-          _billingMessage = 'Purchase could not be started.';
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _purchasePending = false;
-        _billingMessage = 'Purchase could not be started.';
-      });
-      debugPrint('Buy error: $e');
-    }
-  }
-
-  Future<void> _restorePurchase() async {
-    if (_purchasePending) return;
-    final attempt = ++_restoreAttempt;
-    _restoreMatchedPurchase = false;
-    setState(() {
-      _checking = true;
-      _billingMessage = 'Checking your subscriptions...';
-    });
-    try {
-      await InAppPurchase.instance.restorePurchases();
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted || attempt != _restoreAttempt) return;
-      if (!_isPremium && !_restoreMatchedPurchase && !_purchasePending) {
-        setState(
-          () => _billingMessage =
-              'No active subscription was found for this account.',
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () => _billingMessage = 'Could not restore purchases.',
-      );
-      debugPrint('Restore error: $e');
-    } finally {
-      if (mounted && attempt == _restoreAttempt) {
-        setState(() => _checking = false);
-      }
-    }
-  }
-
-  Future<void> _openStripeCheckout() async {
-    final user = supabase.auth.currentUser;
-    final email = user?.email ?? '';
-    // client_reference_id carries the account id through Stripe and back out
-    // in the webhook. Without it the only link between the payment and the
-    // account is the email typed on Stripe's page, which the buyer can change -
-    // and then the money arrives while Pro does not.
-    final url = Uri.parse(
-      '$_stripeCheckoutBaseUrl'
-      '?prefilled_email=${Uri.encodeComponent(email)}'
-      '&client_reference_id=${Uri.encodeComponent(user?.id ?? '')}',
-    );
-    await launchUrl(url, mode: LaunchMode.externalApplication);
-    _startPolling();
-  }
-
-  Future<void> _openSubscriptionManagement() async {
-    if (_openingPortal) return;
-    setState(() => _openingPortal = true);
-
-    try {
-      if (_usesGooglePlayBilling) {
-        await launchUrl(
-          Uri.parse('https://play.google.com/store/account/subscriptions'),
-          mode: LaunchMode.externalApplication,
-        );
-      } else if (_usesAppStoreBilling) {
-        await launchUrl(
-          Uri.parse('https://apps.apple.com/account/subscriptions'),
-          mode: LaunchMode.externalApplication,
-        );
-      } else if (_usesMsStoreBilling) {
-        await launchUrl(
-          Uri.parse('https://account.microsoft.com/services'),
-          mode: LaunchMode.externalApplication,
-        );
-      } else {
-        final email = supabase.auth.currentUser?.email;
-        if (email == null) return;
-        final response = await supabase.functions.invoke(
-          'manage-subscription',
-          body: {'email': email},
-        );
-        final url = response.data['url'];
-        if (url != null) {
-          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-        } else if (mounted) {
-          setState(
-            () => _billingMessage =
-                'No subscription portal is available for this account.',
-          );
+          case BuyOutcome.canceled:
+            _say('Purchase canceled.', note: true);
+          case BuyOutcome.pending:
+            _say('Your purchase is waiting for ${_store.label}.', note: true);
+          case BuyOutcome.unconfirmed:
+            _say('Your payment went through, but it could not be checked yet. '
+                'Press Restore Purchases in a moment.');
+          case BuyOutcome.unreachable:
+            _say(_unreachable);
+          case BuyOutcome.failed:
+            _say('The purchase did not go through. Try again.');
         }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => _billingMessage = 'Could not open subscription management.',
-        );
-      }
-      debugPrint('Manage subscription error: $e');
-    } finally {
-      if (mounted) setState(() => _openingPortal = false);
-    }
-  }
+      });
 
-  // Builds the monthly + yearly plan buttons for the active billing backend.
-  List<Widget> _buildPlans() {
-    if (_usesInAppPurchase) {
-      final monthly = _storeProducts[kProductIdMonthly];
-      final yearly = _storeProducts[kProductIdYearly];
-      return [
-        _planButton(
-          title: 'Monthly',
-          subtitle: 'Billed monthly, cancel anytime',
-          price: monthly?.price,
-          highlight: false,
-          onTap: (_canInteract && monthly != null)
-              ? () => _buyStoreSubscription(monthly)
-              : null,
-        ),
-        _planButton(
-          title: 'Yearly',
-          subtitle: 'Best value',
-          price: yearly?.price,
-          highlight: true,
-          onTap: (_canInteract && yearly != null)
-              ? () => _buyStoreSubscription(yearly)
-              : null,
-        ),
-      ];
-    }
-    if (_usesMsStoreBilling) {
-      return [
-        _planButton(
-          title: 'Monthly',
-          subtitle: 'Billed monthly, cancel anytime',
-          price: _msPrices[kProductIdMonthly],
-          highlight: false,
-          onTap: _canInteract
-              ? () => _buyMsStoreSubscription(kProductIdMonthly)
-              : null,
-        ),
-        _planButton(
-          title: 'Yearly',
-          subtitle: 'Best value',
-          price: _msPrices[kProductIdYearly],
-          highlight: true,
-          onTap: _canInteract
-              ? () => _buyMsStoreSubscription(kProductIdYearly)
-              : null,
-        ),
-      ];
-    }
-    // Stripe (web / macOS / other): single monthly checkout.
-    return [
-      _planButton(
-        title: 'Monthly',
-        subtitle: 'Cancel anytime',
-        price: '\$3',
-        highlight: false,
-        onTap: _canInteract ? _openStripeCheckout : null,
-      ),
-    ];
-  }
+  Future<void> _restore() => _run(() async {
+        try {
+          final found = await BillingService.instance.sync(strict: true);
+          final open = await AccessService.instance.reloadAccount();
+          if (!mounted) return;
+          if (found || open) {
+            if (widget.page == PlanPage.offer) Navigator.of(context).pop();
+            return;
+          }
+          _say(
+            'No subscription found for this ${switch (_store) {
+              Store.googlePlay => 'Google account',
+              Store.appGallery => 'HUAWEI ID',
+              Store.apple => 'Apple ID',
+              _ => 'Microsoft account',
+            }}.',
+            note: true,
+          );
+        } catch (_) {
+          _say(_unreachable);
+        }
+      });
 
-  Widget _planButton({
-    required String title,
-    required String subtitle,
-    required String? price,
-    required bool highlight,
-    required VoidCallback? onTap,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: ElevatedButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor:
-              highlight ? const Color(0xFF8B5CF6) : const Color(0xFF2A2A3E),
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 15),
-                  ),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                        fontSize: 11, color: Color(0xFFE2E8F0)),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              price ?? '',
-              style: const TextStyle(
-                  fontWeight: FontWeight.w700, fontSize: 15),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Future<void> _export() => _run(() async {
+        final state = context.read<AppState>();
+        if (!state.isUnlocked) return;
+        try {
+          final entries = await VaultService.fetchAll(state.encryptionKey);
+          if (!mounted) return;
+          final said = await exportVault(context, entries, state.categories);
+          if (said != null) _say(said, note: true);
+        } catch (_) {
+          _say("Can't load your vault. Check your internet connection and try "
+              'again.');
+        }
+      });
 
   @override
   Widget build(BuildContext context) {
+    if (_store == Store.none) return _plain(_webBody());
+    if (AccessService.instance.subscribed) return _plain(_subscribedBody());
+    final page = widget.page;
+    // The App Store's free days come with the subscription, so its first page
+    // already shows the plans.
+    final startsHere = page == PlanPage.start && !_apple;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('CryptKeep Pro')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              Icon(
-                _isPremium ? Icons.verified : Icons.workspace_premium,
-                size: 56,
-                color: const Color(0xFFFFD700),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'CryptKeep Pro',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                kProIncluded
-                    ? 'Pro is included with your Microsoft Store purchase.'
-                    : _isPremium
-                    ? 'You have an active Pro subscription.'
-                    : 'Unlock premium features to keep your vault secure.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF94A3B8)),
-              ),
-              if (_checking || _purchasePending) ...[
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      _purchasePending
-                          ? 'Processing purchase...'
-                          : 'Checking subscription...',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (_billingMessage != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  _billingMessage!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFFFBBF24),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 28),
-              ...List.generate(_features.length, (i) {
-                final f = _features[i];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1A1A2E),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF8B5CF6,
-                          ).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          f.icon,
-                          color: const Color(0xFF8B5CF6),
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              f.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              f.desc,
-                              style: const TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_isPremium)
-                        const Icon(
-                          Icons.check_circle,
-                          color: Color(0xFF22C55E),
-                          size: 20,
-                        ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 24),
-              if (_isPremium && !kProIncluded) ...[
-                ElevatedButton.icon(
-                  onPressed: _openingPortal
-                      ? null
-                      : _openSubscriptionManagement,
-                  icon: _openingPortal
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+      backgroundColor: _bg,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -1.1),
+            radius: 1.1,
+            colors: [Color(0x298B5CF6), Color(0x008B5CF6)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            height: page == PlanPage.offer ? 48 : 16,
+                            child: page == PlanPage.offer
+                                ? Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Transform.translate(
+                                      offset: const Offset(-12, 0),
+                                      child: IconButton(
+                                        icon: const Icon(Icons.close,
+                                            color: _muted),
+                                        tooltip: 'Not Now',
+                                        onPressed: () =>
+                                            Navigator.of(context).pop(),
+                                      ),
+                                    ),
+                                  )
+                                : null,
                           ),
-                        )
-                      : const Icon(Icons.settings, size: 18),
-                  label: Text(
-                    _openingPortal ? 'Opening...' : 'Manage Subscription',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2A2A3E),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
+                          _hero(Icons.lock_outline),
+                          const SizedBox(height: 14),
+                          _title(_titleText()),
+                          const SizedBox(height: 6),
+                          _lineText(_subtitle()),
+                          const SizedBox(height: 16),
+                          _benefits(),
+                          const SizedBox(height: 16),
+                          if (startsHere) _timeline() else _planBoxes(),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _usesGooglePlayBilling
-                      ? 'Managed through Google Play'
-                      : _usesAppStoreBilling
-                          ? 'Managed through the App Store'
-                          : _usesMsStoreBilling
-                              ? 'Managed through the Microsoft Store'
-                              : 'Cancel, resume, or update payment method',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-              if (!_isPremium && !kProIncluded) ...[
-                const Text(
-                  'Choose your plan',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                ..._buildPlans(),
-                if (_usesInAppPurchase) ...[
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: _checking ? null : _restorePurchase,
-                    child: const Text('Restore purchases'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: _foot(startsHere),
                   ),
                 ],
-              ],
-            ],
+              ),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  String _titleText() {
+    if (_apple && widget.page == PlanPage.start) return 'CryptKeep';
+    switch (widget.page) {
+      case PlanPage.start:
+        return 'Try CryptKeep free for ${_store.trialDays} days';
+      case PlanPage.ended:
+        return 'Your free trial has ended';
+      case PlanPage.offer:
+        final d = AccessService.instance.daysLeft;
+        return d > 0
+            ? '$d ${d == 1 ? 'day' : 'days'} left in your free trial'
+            : 'Subscribe to CryptKeep';
+    }
+  }
+
+  String _subtitle() => switch (widget.page) {
+        PlanPage.start => _apple
+            ? 'Your passwords, encrypted on your device.'
+            : 'Every feature included. No card needed.',
+        PlanPage.ended =>
+          'Subscribe to open your vault. Your passwords are safe, right where '
+              'you left them.',
+        PlanPage.offer => 'Subscribe now and keep your vault open.',
+      };
+
+  Widget _hero(IconData icon) => Center(
+        child: Container(
+          width: 80,
+          height: 80,
+          decoration: BoxDecoration(
+            color: _primary,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x598B5CF6),
+                blurRadius: 30,
+                offset: Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Icon(icon, size: 42, color: Colors.white),
+        ),
+      );
+
+  Widget _title(String text) => Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 25,
+          height: 1.2,
+          fontWeight: FontWeight.bold,
+          color: _text,
+        ),
+      );
+
+  Widget _lineText(String text) => Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 15, height: 1.4, color: _muted),
+      );
+
+  List<String> get _benefitLines => [
+        'Unlimited passwords, encrypted',
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          'Autofill in apps and websites'
+        else
+          'Synced across your devices',
+        'Two-factor codes built in',
+        'Checks for weak and leaked passwords',
+      ];
+
+  Widget _benefits() => Container(
+        decoration: BoxDecoration(
+          color: _card,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            for (final (i, b) in _benefitLines.indexed)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  border: i == 0
+                      ? null
+                      : const Border(top: BorderSide(color: _line)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: const BoxDecoration(
+                        color: Color(0x298B5CF6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.check, size: 15, color: _light),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        b,
+                        style: const TextStyle(fontSize: 14.5, color: _text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+
+  String? _price(String id) {
+    for (final p in _plans) {
+      if (p.id == id) return p.price;
+    }
+    return null;
+  }
+
+  Widget _timeline() {
+    final month = _price(kProductIdMonthly), year = _price(kProductIdYearly);
+    final after = month != null && year != null
+        ? '$month a month or $year a year to keep using CryptKeep. You choose.'
+        : 'A monthly or yearly subscription to keep using CryptKeep. You '
+            'choose.';
+    final steps = [
+      ('Today', 'Every feature, free.'),
+      ('Day ${_store.trialDays}', 'The free trial ends. Nothing is charged.'),
+      ('After that', after),
+    ];
+    return Column(
+      children: [
+        for (final (i, s) in steps.indexed)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 3),
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: i == 0 ? _primary : _bg,
+                          border: Border.all(
+                            color: i == 0 ? _primary : const Color(0xFF55556B),
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                      if (i < steps.length - 1)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            color: const Color(0xFF3A3A52),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding:
+                        EdgeInsets.only(bottom: i < steps.length - 1 ? 9 : 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.$1,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: _text,
+                          ),
+                        ),
+                        Text(
+                          s.$2,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.35,
+                            color: _muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _planBoxes() {
+    if (_plans.isEmpty) {
+      return SizedBox(
+        height: 60,
+        child: _loaded
+            ? null
+            : const Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+      );
+    }
+    return Column(
+      children: [
+        for (final p in _plans)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _planBox(p),
+          ),
+      ],
+    );
+  }
+
+  Widget _planBox(Plan p) {
+    final yearly = p.id == kProductIdYearly;
+    final on = p.id == _picked;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: on,
+      button: true,
+      child: Material(
+        color: on ? const Color(0x298B5CF6) : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _busy ? null : () => setState(() => _picked = p.id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: on ? _primary : _line, width: 2),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        yearly ? 'YEARLY' : 'MONTHLY',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          letterSpacing: 1,
+                          fontWeight: FontWeight.bold,
+                          color: _light,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        yearly ? 'Renews every year' : 'Renews every month',
+                        style: const TextStyle(fontSize: 13, color: _text),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  p.price,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: _text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Pinned under the scrolling part, so a message never moves the button.
+  Widget _foot(bool startsHere) {
+    final price = _price(_picked);
+    final label = startsHere
+        ? 'Start Free Trial'
+        : price != null
+            ? 'Subscribe for $price a ${_picked == kProductIdYearly ? 'year' : 'month'}'
+            : _loaded
+                ? 'Try Again'
+                : 'Subscribe';
+    final cancelIn = switch (_store) {
+      Store.apple => "your Apple ID's subscription settings",
+      Store.microsoft => 'your Microsoft account',
+      _ => _store.label,
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          constraints: const BoxConstraints(minHeight: 24),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            _message ?? '',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.35,
+              color: _note ? _muted : _danger,
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 52,
+          child: ElevatedButton(
+            onPressed: _busy ? null : (startsHere ? _startTrial : _subscribe),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _primary,
+              disabledBackgroundColor: const Color(0x998B5CF6),
+              disabledForegroundColor: Colors.white,
+              shape: const StadiumBorder(),
+              elevation: 0,
+              textStyle:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            child: Text(label),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          startsHere
+              ? 'Nothing is charged automatically.'
+              : _apple
+                  ? '7 days free for new subscribers, then it renews '
+                      'automatically. Cancel any time in $cancelIn.'
+                  : 'Renews automatically. Cancel any time in $cancelIn.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12.5, color: _muted),
+        ),
+        _link('Restore Purchases', _restore),
+        if (widget.page != PlanPage.offer && !startsHere)
+          Row(
+            children: [
+              Expanded(child: _link('Export Passwords', _export)),
+              Expanded(
+                child: _link(
+                  'Settings',
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (_apple)
+          Row(
+            children: [
+              Expanded(
+                child: _link(
+                  'Terms of Use',
+                  () => _open(
+                    'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _link(
+                  'Privacy Policy',
+                  () => _open('https://eeriegoesd.com/privacy-policy/cryptkeep/'),
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> _open(String url) =>
+      launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+  Widget _link(String text, VoidCallback onTap) => SizedBox(
+        height: 44,
+        child: TextButton(
+          onPressed: _busy ? null : onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: _muted,
+            textStyle:
+                const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          child: Text(text, maxLines: 1),
+        ),
+      );
+
+  Widget _plain(List<Widget> body) => Scaffold(
+        appBar: AppBar(title: const Text('CryptKeep Pro')),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(20),
+              children: body,
+            ),
+          ),
+        ),
+      );
+
+  List<Widget> _webBody() => [
+        _hero(Icons.workspace_premium),
+        const SizedBox(height: 16),
+        _title('CryptKeep Pro'),
+        const SizedBox(height: 8),
+        _lineText(
+          kProIncluded
+              ? 'Every feature is included.'
+              : 'Pro is sold in the CryptKeep app for Android and Windows. '
+                  'Subscribe there with this account and it opens here too.',
+        ),
+      ];
+
+  List<Widget> _subscribedBody() {
+    // Bought in another store: only that store can change or cancel it.
+    final source =
+        supabase.auth.currentUser?.appMetadata['premium_source'] as String?;
+    final here = switch (_store) {
+      Store.googlePlay => 'google_play',
+      Store.appGallery => 'huawei',
+      Store.microsoft => 'microsoft_store',
+      _ => 'app_store',
+    };
+    final elsewhere = source != null && source != here;
+    final where = switch (elsewhere ? source : here) {
+      'google_play' => 'Google Play',
+      'huawei' => 'AppGallery',
+      'microsoft_store' => 'the Microsoft Store',
+      'app_store' => 'the App Store',
+      _ => 'another store',
+    };
+    return [
+      _hero(Icons.check),
+      const SizedBox(height: 16),
+      _title('You are subscribed'),
+      const SizedBox(height: 8),
+      _lineText(
+        elsewhere
+            ? 'Every feature is open. You subscribed through $where: change '
+                'or cancel it there.'
+            : 'Every feature is open. Your subscription is managed by $where.',
+      ),
+      const SizedBox(height: 16),
+      _benefits(),
+      if (!elsewhere) ...[
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 52,
+          child: ElevatedButton(
+            onPressed: _busy
+                ? null
+                : () => _run(() async {
+                      try {
+                        await BillingService.instance.manage();
+                      } catch (_) {
+                        _say(_unreachable);
+                      }
+                    }),
+            style: ElevatedButton.styleFrom(shape: const StadiumBorder()),
+            child: const Text('Manage Subscription'),
+          ),
+        ),
+        if (_message != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _message!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: _danger),
+          ),
+        ],
+      ],
+    ];
   }
 }

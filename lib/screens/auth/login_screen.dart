@@ -10,7 +10,7 @@ import '../../providers/app_state.dart';
 import '../../services/crypto_service.dart';
 import '../../services/migration_service.dart';
 import '../../widgets/app_version_footer.dart';
-import '../vault/vault_screen.dart';
+import '../vault/vault_gate.dart';
 import '../vault/faq_screen.dart';
 import 'mfa_verify_screen.dart';
 import 'register_screen.dart';
@@ -141,7 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const VaultScreen()),
+        MaterialPageRoute(builder: (_) => const VaultGate()),
         (_) => false,
       );
     } on AuthException {

@@ -7,7 +7,10 @@ Money is taken in four different tills, because each store insists on its own:
 | Android | Google Play |
 | iPhone, iPad, Mac | Apple |
 | Windows | Microsoft Store |
-| Website | Stripe |
+| Huawei | AppGallery |
+
+Nothing is sold on the website. Stripe was used there before 1.0.1; its two
+functions stay only for people still on an older version.
 
 All four write the same thing to the same place: a Pro expiry date on the
 person's CryptKeep account. Every app and the browser extension reads only that.
@@ -26,8 +29,9 @@ Microsoft gap happened.
 | `verify-google-play-purchase` | Someone buys or restores on Android |
 | `app-store-notifications` | Apple reports a renewal, lapse or refund |
 | `google-play-notifications` | Google reports a renewal, lapse or refund |
-| `stripe-webhook` | Stripe reports a payment, renewal or cancellation |
-| `manage-subscription` | Someone opens the Stripe billing portal |
+| `verify-huawei-purchase` | Someone buys or restores through AppGallery |
+| `verify-microsoft-store-purchase` | Someone buys or restores on Windows |
+| `stripe-webhook`, `manage-subscription` | Versions before 1.0.1 only |
 | `breach-check` | Pro feature, checks passwords against breaches |
 
 The two notification functions are new. Without them, Pro was recorded once at
@@ -43,6 +47,20 @@ table, never from the message.
 
 So a forged notification achieves nothing. The worst it can do is make us ask
 Apple a question we already know the answer to.
+
+### What the two newer checks need
+
+- `verify-huawei-purchase`: the secret `HUAWEI_IAP_PUBLIC_KEY`, the app's public
+  key from AppGallery Connect. The app sends Huawei's signed record; the
+  signature is checked here.
+- `verify-microsoft-store-purchase`: the secrets `MS_TENANT_ID`, `MS_CLIENT_ID`
+  and `MS_CLIENT_SECRET`. Until they are there it answers `{"ticket": null}` and
+  the app goes by the Microsoft Store's own licence on that PC.
+
+One subscription opens one account: when it turns up on another account, it
+leaves the one it was on (`_shared/store_links.ts`).
+
+Test both without a store: `npx deno test --allow-env supabase/functions/_shared/stores_test.ts`
 
 ## Before any of this works: run the migration
 

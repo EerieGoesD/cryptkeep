@@ -1,8 +1,8 @@
 // The one place Pro is written down.
 //
 // Money is taken in four different tills - the App Store, Google Play, the
-// Microsoft Store and Stripe - but all four record the result here, on the
-// user's account, in the same shape. Every app and the browser extension then
+// Microsoft Store and Huawei AppGallery - but all four record the result here,
+// on the user's account, in the same shape. Every app and the browser extension then
 // reads only that, which is what stops someone paying twice on a second
 // device.
 //
@@ -14,6 +14,8 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 export type PremiumSource =
   | "app_store"
   | "google_play"
+  | "huawei"
+  // Not sold any more. Kept for app versions from before 1.0.1.
   | "stripe"
   | "microsoft_store";
 

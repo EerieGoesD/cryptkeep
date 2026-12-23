@@ -4,6 +4,7 @@ import 'package:flutter_autofill_service/flutter_autofill_service.dart';
 
 import '../../app.dart';
 import '../../models/vault_entry.dart';
+import '../../services/access_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/migration_service.dart';
 import '../../services/vault_cache_service.dart';
@@ -93,6 +94,17 @@ class _AutofillScreenState extends State<AutofillScreen> {
       setState(() {
         _loading = false;
         _error = 'Open CryptKeep and sign in first.';
+      });
+      return;
+    }
+
+    // The trial is over and nothing is paid: the app says so and offers the
+    // plans. Nothing is filled until then.
+    if (!await AccessService.instance.mayAnswer()) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Your free trial has ended. Open CryptKeep to subscribe.';
       });
       return;
     }

@@ -426,3 +426,15 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/verify-google-play-purchase/deno.json"
 entrypoint = "./functions/verify-google-play-purchase/index.ts"
+
+[functions.verify-huawei-purchase]
+enabled = true
+verify_jwt = true
+import_map = "./functions/verify-huawei-purchase/deno.json"
+entrypoint = "./functions/verify-huawei-purchase/index.ts"
+
+[functions.verify-microsoft-store-purchase]
+enabled = true
+verify_jwt = true
+import_map = "./functions/verify-microsoft-store-purchase/deno.json"
+entrypoint = "./functions/verify-microsoft-store-purchase/index.ts"

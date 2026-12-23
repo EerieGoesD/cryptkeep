@@ -6,7 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app.dart';
 import '../../providers/app_state.dart';
 import '../../services/migration_service.dart';
-import '../vault/vault_screen.dart';
+import '../vault/vault_gate.dart';
 
 /// Shown after password login when the user has 2FA enabled.
 /// Collects a TOTP code, verifies it, then derives the encryption key
@@ -95,7 +95,7 @@ class _MfaVerifyScreenState extends State<MfaVerifyScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const VaultScreen()),
+        MaterialPageRoute(builder: (_) => const VaultGate()),
         (_) => false,
       );
     } on AuthException catch (e) {

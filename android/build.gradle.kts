@@ -2,6 +2,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Only for the AppGallery build (app/build.gradle.kts).
+        if (System.getenv("CRYPTKEEP_STORE") == "huawei") {
+            maven { url = uri("https://developer.huawei.com/repo/") }
+        }
     }
 }
 

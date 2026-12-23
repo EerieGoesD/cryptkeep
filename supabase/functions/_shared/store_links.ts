@@ -4,12 +4,15 @@
 // subscription renewed or ended, because all the store sends is its own id.
 
 import { type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { type PremiumSource } from "./premium.ts";
+import { type PremiumSource, revokePremium } from "./premium.ts";
 
 const TABLE = "store_subscriptions";
 
 /// Called at purchase time. Safe to call again on every verification: the same
 /// subscription updates its row rather than adding another.
+///
+/// One subscription opens one account. When it turns up on another account (the
+/// buyer moved, or is sharing it), it leaves the account it was on.
 export async function rememberSubscription(
   admin: SupabaseClient,
   options: {
@@ -20,6 +23,17 @@ export async function rememberSubscription(
     expiresAt?: Date | null;
   },
 ): Promise<void> {
+  const previous = await findAccountForSubscription(
+    admin,
+    options.source,
+    options.storeSubscriptionId,
+  ).catch(() => null);
+  if (previous && previous !== options.userId) {
+    await revokePremium(admin, previous, options.source).catch((e) =>
+      console.error(`Could not move the subscription: ${e.message}`)
+    );
+  }
+
   const { error } = await admin
     .from(TABLE)
     .upsert(

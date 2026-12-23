@@ -4,11 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app.dart';
-import '../../config.dart';
 import '../../providers/app_state.dart';
+import '../../services/access_service.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/migration_service.dart';
+import '../../services/store.dart';
 import '../../services/vault_cache_service.dart';
 import '../../widgets/app_version_footer.dart';
 import '../auth/login_screen.dart';
@@ -236,7 +237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'Sign out',
                   onTap: _signOut,
                 ),
-                if (!kProIncluded) ...[
+                if (Store.current != Store.none) ...[
                   const SizedBox(height: 28),
                   const Text(
                     'SUBSCRIPTION',
@@ -251,7 +252,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _tile(
                     icon: Icons.workspace_premium,
                     title: 'CryptKeep Pro',
-                    subtitle: 'Manage your subscription',
+                    subtitle: AccessService.instance.subscribed
+                        ? 'Manage your subscription'
+                        : 'Subscribe to CryptKeep',
                     titleColor: const Color(0xFFFFD700),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const PremiumScreen()),
