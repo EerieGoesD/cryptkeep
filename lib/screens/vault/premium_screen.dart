@@ -238,8 +238,12 @@ class _PremiumScreenState extends State<PremiumScreen> {
                                   )
                                 : null,
                           ),
-                          _hero(Icons.lock_outline),
-                          const SizedBox(height: 14),
+                          // A short screen gives the room to the plans.
+                          if (startsHere ||
+                              MediaQuery.sizeOf(context).height >= 700) ...[
+                            _hero(),
+                            const SizedBox(height: 14),
+                          ],
                           _title(_titleText()),
                           const SizedBox(height: 6),
                           _lineText(_subtitle()),
@@ -269,7 +273,8 @@ class _PremiumScreenState extends State<PremiumScreen> {
     if (_apple && widget.page == PlanPage.start) return 'CryptKeep';
     switch (widget.page) {
       case PlanPage.start:
-        return 'Try CryptKeep free for ${_store.trialDays} days';
+        // Kept together, so a narrow phone breaks it after the name.
+        return 'Try CryptKeep free\u00a0for\u00a0${_store.trialDays}\u00a0days';
       case PlanPage.ended:
         return 'Your free trial has ended';
       case PlanPage.offer:
@@ -290,13 +295,13 @@ class _PremiumScreenState extends State<PremiumScreen> {
         PlanPage.offer => 'Subscribe now and keep your vault open.',
       };
 
-  Widget _hero(IconData icon) => Center(
+  Widget _hero() => Center(
         child: Container(
           width: 80,
           height: 80,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: _primary,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(20),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x598B5CF6),
@@ -305,7 +310,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
               ),
             ],
           ),
-          child: Icon(icon, size: 42, color: Colors.white),
+          child: Image.asset('assets/icon.png', excludeFromSemantics: true),
         ),
       );
 
@@ -333,7 +338,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
         else
           'Synced across your devices',
         'Two-factor codes built in',
-        'Checks for weak and leaked passwords',
+        'Finds weak and leaked passwords',
       ];
 
   Widget _benefits() => Container(
@@ -346,7 +351,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
             for (final (i, b) in _benefitLines.indexed)
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
                   border: i == 0
                       ? null
@@ -550,6 +555,9 @@ class _PremiumScreenState extends State<PremiumScreen> {
 
   /// Pinned under the scrolling part, so a message never moves the button.
   Widget _foot(bool startsHere) {
+    // Locked out: the passwords and the account stay within reach.
+    final locked = widget.page != PlanPage.offer && !startsHere;
+    final oneRow = locked && MediaQuery.sizeOf(context).width >= 600;
     final price = _price(_picked);
     final label = startsHere
         ? 'Start Free Trial'
@@ -591,10 +599,12 @@ class _PremiumScreenState extends State<PremiumScreen> {
               disabledForegroundColor: Colors.white,
               shape: const StadiumBorder(),
               elevation: 0,
-              textStyle:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
-            child: Text(label),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -608,10 +618,12 @@ class _PremiumScreenState extends State<PremiumScreen> {
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 12.5, color: _muted),
         ),
-        _link('Restore Purchases', _restore),
-        if (widget.page != PlanPage.offer && !startsHere)
+        if (!oneRow) _link('Restore Purchases', _restore),
+        if (locked)
           Row(
             children: [
+              if (oneRow)
+                Expanded(child: _link('Restore Purchases', _restore)),
               Expanded(child: _link('Export Passwords', _export)),
               Expanded(
                 child: _link(
@@ -655,10 +667,13 @@ class _PremiumScreenState extends State<PremiumScreen> {
           onPressed: _busy ? null : onTap,
           style: TextButton.styleFrom(
             foregroundColor: _muted,
-            textStyle:
-                const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
           ),
-          child: Text(text, maxLines: 1),
+          child: Text(
+            text,
+            maxLines: 1,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
         ),
       );
 
@@ -677,7 +692,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
       );
 
   List<Widget> _webBody() => [
-        _hero(Icons.workspace_premium),
+        _hero(),
         const SizedBox(height: 16),
         _title('CryptKeep Pro'),
         const SizedBox(height: 8),
@@ -708,7 +723,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
       _ => 'another store',
     };
     return [
-      _hero(Icons.check),
+      _hero(),
       const SizedBox(height: 16),
       _title('You are subscribed'),
       const SizedBox(height: 8),

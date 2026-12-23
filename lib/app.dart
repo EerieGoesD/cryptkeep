@@ -16,6 +16,9 @@ class CryptKeepApp extends StatelessWidget {
     );
   }
 
+  @visibleForTesting
+  ThemeData get themeForTesting => _buildTheme();
+
   ThemeData _buildTheme() {
     const bg = Color(0xFF0A0A12);
     const surface = Color(0xFF12121E);
