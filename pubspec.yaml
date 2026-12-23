@@ -38,6 +38,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   msix: ^3.16.7
+  shared_preferences: ^2.5.4
 
 msix_config:
   display_name: CryptKeep

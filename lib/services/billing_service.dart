@@ -191,7 +191,7 @@ class BillingService {
           await _checking;
           return _confirmed;
         case Store.appGallery:
-          return _confirmHuawei(
+          return await _confirmHuawei(
             await _huawei.invokeMapMethod<String, String>('owned'),
           );
         case Store.microsoft:
