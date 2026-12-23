@@ -55,3 +55,4 @@ android/upload-keystore.jks
 # Huawei: files from AppGallery Connect, and the manifest written from them
 android/app/src/huawei/assets/agconnect-services.json
 android/app/src/huawei/AndroidManifest.xml
+/android/build/
