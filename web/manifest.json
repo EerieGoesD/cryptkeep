@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0A0A12",
     "theme_color": "#0A0A12",
-    "description": "Free zero-knowledge password manager. Your passwords are encrypted on your device — only you can read them.",
+    "description": "Zero-knowledge password manager. Your passwords are encrypted on your device — only you can read them.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

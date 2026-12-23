@@ -136,8 +136,8 @@ export async function fetchVaultRows(accessToken, userId) {
 // never sells anything itself.
 
 export function isPremium(user) {
-  const until =
-    user?.app_metadata?.premium_until ?? user?.user_metadata?.premium_until;
+  // Written by our server. user_metadata is never read: anyone can write it.
+  const until = user?.app_metadata?.premium_until;
   if (!until) return false;
   const parsed = Date.parse(until);
   return Number.isFinite(parsed) && parsed > Date.now();

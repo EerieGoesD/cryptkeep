@@ -49,22 +49,41 @@ class World {
 
 bool _ready = false;
 
+/// What answers the app's calls to the account server. Nothing, unless a test
+/// puts a [PretendServer] here.
+http.Client? accountServer;
+
+Future<void> startSupabase() async {
+  if (_ready) return;
+  _ready = true;
+  SharedPreferences.setMockInitialValues({});
+  await Supabase.initialize(
+    url: 'http://localhost:1',
+    // ignore: deprecated_member_use
+    anonKey: 'test',
+    httpClient: MockClient((r) async {
+      final server = accountServer;
+      if (server == null) throw http.ClientException('no account server');
+      final a = await http.Response.fromStream(await server.send(
+        http.Request(r.method, r.url)
+          ..headers.addAll(r.headers)
+          ..bodyBytes = r.bodyBytes,
+      ));
+      return http.Response.bytes(a.bodyBytes, a.statusCode,
+          headers: a.headers, request: r);
+    }),
+    authOptions: const FlutterAuthClientOptions(
+      localStorage: EmptyLocalStorage(),
+      autoRefreshToken: false,
+      detectSessionInUri: false,
+    ),
+  );
+}
+
 /// Signs [userId] in without a server.
 Future<void> signIn(String userId) async {
   SharedPreferences.setMockInitialValues({});
-  if (!_ready) {
-    _ready = true;
-    await Supabase.initialize(
-      url: 'http://localhost:1',
-      // ignore: deprecated_member_use
-      anonKey: 'test',
-      authOptions: const FlutterAuthClientOptions(
-        localStorage: EmptyLocalStorage(),
-        autoRefreshToken: false,
-        detectSessionInUri: false,
-      ),
-    );
-  }
+  await startSupabase();
   await Supabase.instance.client.auth.setInitialSession(jsonEncode({
     'access_token': 'x',
     'token_type': 'bearer',

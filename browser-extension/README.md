@@ -38,11 +38,9 @@ The extension sells nothing. Pro is read off the account, the same way
 `PremiumService.isPremium` reads it in the app, so a subscription bought
 anywhere unlocks two-factor codes here too.
 
-**One gap to close before this ships.** Microsoft Store subscriptions do not
-write `premium_until` to the account. `MsStoreService` checks the Windows
-licence and sets a flag that only exists on that machine, so a Windows Store
-subscriber will sign in here and see no Pro. Apple, Google Play and Stripe all
-write to the account already; Windows needs to do the same.
+Every store's subscription is checked by our server, which writes the end date to
+the account. A Microsoft Store subscription is written there once the Microsoft
+key is on the server (`verify-microsoft-store-purchase`).
 
 ## Where things live
 

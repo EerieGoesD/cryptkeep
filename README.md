@@ -9,7 +9,7 @@ Built with Flutter and Supabase.
 - AES-256-GCM encryption with PBKDF2-SHA256 key derivation
 - Two-factor authentication (TOTP)
 - Import and export KeePass (.kdbx)
-- Password health dashboard and breach monitoring (Pro)
+- Password health dashboard and breach monitoring
 - Categories, search, and bulk delete
 - Web, Windows, macOS, iOS, Android
 
