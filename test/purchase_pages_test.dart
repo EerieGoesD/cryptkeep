@@ -76,7 +76,17 @@ void main() {
       ..devicePixelRatio = 1
       ..physicalSize = size;
     addTearDown(t.view.reset);
-    final theme = const CryptKeepApp().themeForTesting;
+    final base = const CryptKeepApp().themeForTesting;
+    // Buttons name no font of their own; on a device they get the system's.
+    final button = base.elevatedButtonTheme.style!;
+    final theme = base.copyWith(
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: button.copyWith(
+          textStyle: WidgetStatePropertyAll(
+              button.textStyle!.resolve({})!.copyWith(fontFamily: 'Roboto')),
+        ),
+      ),
+    );
     await t.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('shot'),
