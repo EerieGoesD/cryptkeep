@@ -32,7 +32,6 @@ void main() {
   late PretendServer server;
 
   setUpAll(() async {
-    final root = Platform.environment['FLUTTER_ROOT'];
     Future<ByteData> file(String f) async =>
         ByteData.sublistView(await File(f).readAsBytes());
     Future<void> family(String name, List<String> files) {
@@ -43,9 +42,14 @@ void main() {
       return l.load();
     }
 
-    final m = '$root/bin/cache/artifacts/material_fonts';
-    await family('Roboto', ['$m/roboto-regular.ttf', '$m/roboto-medium.ttf', '$m/roboto-bold.ttf']);
-    await family('MaterialIcons', ['$m/materialicons-regular.otf']);
+    await (FontLoader('Roboto')
+          ..addFont(flutterFont('roboto-regular.ttf'))
+          ..addFont(flutterFont('roboto-medium.ttf'))
+          ..addFont(flutterFont('roboto-bold.ttf')))
+        .load();
+    await (FontLoader('MaterialIcons')
+          ..addFont(flutterFont('materialicons-regular.otf')))
+        .load();
     const w = 'C:/Windows/Fonts';
     await family('Segoe UI', ['$w/segoeui.ttf', '$w/seguisb.ttf', '$w/segoeuib.ttf']);
     await family('monospace', ['$w/consola.ttf']);

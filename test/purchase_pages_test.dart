@@ -45,17 +45,13 @@ void main() {
 
   setUpAll(() async {
     // The real letters, so a cut or wrapped line shows up here too.
-    final root = Platform.environment['FLUTTER_ROOT'];
-    final fonts = '$root/bin/cache/artifacts/material_fonts';
-    Future<ByteData> file(String f) async =>
-        ByteData.sublistView(await File('$fonts/$f').readAsBytes());
     final roboto = FontLoader('Roboto')
-      ..addFont(file('roboto-regular.ttf'))
-      ..addFont(file('roboto-medium.ttf'))
-      ..addFont(file('roboto-bold.ttf'));
+      ..addFont(flutterFont('roboto-regular.ttf'))
+      ..addFont(flutterFont('roboto-medium.ttf'))
+      ..addFont(flutterFont('roboto-bold.ttf'));
     await roboto.load();
     await (FontLoader('MaterialIcons')
-          ..addFont(file('materialicons-regular.otf')))
+          ..addFont(flutterFont('materialicons-regular.otf')))
         .load();
   });
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cryptkeep/config.dart';
 import 'package:cryptkeep/services/access_service.dart';
@@ -10,6 +11,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// A font that comes with Flutter. Its file name has capitals on some computers.
+Future<ByteData> flutterFont(String name) async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  final all = Directory('$root/bin/cache/artifacts/material_fonts').listSync();
+  final file = all.whereType<File>().firstWhere(
+      (f) => f.uri.pathSegments.last.toLowerCase() == name.toLowerCase());
+  return ByteData.sublistView(await file.readAsBytes());
+}
 
 /// The trial server, an account server and a phone, all pretend.
 class World {
