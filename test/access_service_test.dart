@@ -50,7 +50,7 @@ void main() {
   });
 
   test('trial lengths per store', () {
-    expect([for (final s in Store.values) s.trialDays], [15, 7, 7, 7, 0]);
+    expect([for (final s in Store.values) s.trialDays], [15, 7, 7, 7, 7, 0]);
   });
 
   test('start, 15 days, locked, subscribed, lapsed', () async {

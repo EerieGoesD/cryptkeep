@@ -165,6 +165,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
             'No subscription found for this ${switch (_store) {
               Store.googlePlay => 'Google account',
               Store.appGallery => 'HUAWEI ID',
+              Store.amazon => 'Amazon account',
               Store.apple => 'Apple ID',
               _ => 'Microsoft account',
             }}.',
@@ -569,6 +570,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
     final cancelIn = switch (_store) {
       Store.apple => "your Apple ID's subscription settings",
       Store.microsoft => 'your Microsoft account',
+      Store.amazon => 'your Amazon account',
       _ => _store.label,
     };
     return Column(
@@ -711,6 +713,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
     final here = switch (_store) {
       Store.googlePlay => 'google_play',
       Store.appGallery => 'huawei',
+      Store.amazon => 'amazon',
       Store.microsoft => 'microsoft_store',
       _ => 'app_store',
     };
@@ -718,6 +721,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
     final where = switch (elsewhere ? source : here) {
       'google_play' => 'Google Play',
       'huawei' => 'AppGallery',
+      'amazon' => 'the Amazon Appstore',
       'microsoft_store' => 'the Microsoft Store',
       'app_store' => 'the App Store',
       _ => 'another store',

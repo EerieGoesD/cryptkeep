@@ -134,10 +134,13 @@ void main() {
     '390': const Size(390, 844),
     '402': const Size(402, 874),
     '440': const Size(440, 956),
+    // Fire 7 tablet, held upright and sideways.
+    '600': const Size(600, 976),
+    '1024': const Size(1024, 552),
     'windows': const Size(1000, 720),
   };
 
-  for (final store in [Store.googlePlay, Store.appGallery, Store.microsoft, Store.apple]) {
+  for (final store in [Store.googlePlay, Store.appGallery, Store.amazon, Store.microsoft, Store.apple]) {
     testWidgets('every page at every width: ${store.name}', (t) async {
       Store.override = store;
       for (final s in sizes.entries) {

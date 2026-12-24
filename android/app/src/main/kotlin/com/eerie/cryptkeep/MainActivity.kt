@@ -8,7 +8,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
-    // The AppGallery build's purchase code. A no-op class of the same name in
+    // The AppGallery and Amazon builds' purchase code. A no-op class of the same name in
     // every other build (src/standard).
     private val store = StoreBridge(this)
 

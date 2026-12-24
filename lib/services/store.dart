@@ -7,6 +7,7 @@ import '../config.dart';
 enum Store {
   googlePlay('Google Play', 15),
   appGallery('AppGallery', 7),
+  amazon('the Amazon Appstore', 7),
   microsoft('Microsoft Store', 7),
 
   /// The App Store runs the 7 free days itself, as the subscription's
@@ -24,7 +25,8 @@ enum Store {
   final int trialDays;
 
   /// The AppGallery build is made with --dart-define=STORE=huawei and
-  /// CRYPTKEEP_STORE=huawei (android/app/build.gradle.kts).
+  /// CRYPTKEEP_STORE=huawei (android/app/build.gradle.kts), the Amazon
+  /// Appstore build with amazon in both.
   static const _define = String.fromEnvironment('STORE');
 
   @visibleForTesting
@@ -34,7 +36,11 @@ enum Store {
     if (override != null) return override!;
     if (kIsWeb || kProIncluded) return none;
     return switch (defaultTargetPlatform) {
-      TargetPlatform.android => _define == 'huawei' ? appGallery : googlePlay,
+      TargetPlatform.android => switch (_define) {
+          'huawei' => appGallery,
+          'amazon' => amazon,
+          _ => googlePlay,
+        },
       TargetPlatform.windows => microsoft,
       TargetPlatform.iOS || TargetPlatform.macOS => apple,
       _ => none,

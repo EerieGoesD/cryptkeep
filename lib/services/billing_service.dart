@@ -30,6 +30,7 @@ enum BuyOutcome {
 /// The subscription, bought in whichever store this copy came from:
 ///   Google Play, App Store   the in_app_purchase plugin
 ///   AppGallery               HUAWEI IAP (android/app/src/huawei)
+///   Amazon Appstore          Amazon's IAP (android/app/src/amazon)
 ///   Microsoft Store          the add-ons, through windows/runner
 /// Every one of them ends the same way: our server asks the store and writes
 /// the subscription on the account. The app's own word is never enough.
@@ -42,6 +43,7 @@ class BillingService {
 
   static const _package = 'com.eerie.cryptkeep';
   static const _huawei = MethodChannel('cryptkeep/huawei');
+  static const _amazon = MethodChannel('cryptkeep/amazon');
   static const productIds = {kProductIdMonthly, kProductIdYearly};
 
   StreamSubscription<List<PurchaseDetails>>? _stream;
@@ -87,7 +89,9 @@ class BillingService {
             if (_products[id] != null) (id: id, price: _products[id]!.price),
         ];
       case Store.appGallery:
-        final r = await _huawei.invokeMapMethod<String, String>('plans') ?? {};
+      case Store.amazon:
+        final channel = Store.current == Store.amazon ? _amazon : _huawei;
+        final r = await channel.invokeMapMethod<String, String>('plans') ?? {};
         return [
           for (final id in productIds)
             if ((r[id] ?? '').isNotEmpty) (id: id, price: r[id]!),
@@ -131,6 +135,19 @@ class BillingService {
           return await _confirmHuawei(bought)
               ? BuyOutcome.subscribed
               : BuyOutcome.unconfirmed;
+        case Store.amazon:
+          final receipt = await _amazon.invokeMapMethod<String, String>(
+            'buy',
+            {'productId': productId},
+          );
+          try {
+            return await _confirmAmazon(receipt)
+                ? BuyOutcome.subscribed
+                : BuyOutcome.unconfirmed;
+          } catch (e) {
+            debugPrint('Amazon check: $e');
+            return BuyOutcome.unconfirmed;
+          }
         case Store.microsoft:
           final status = await MsStoreService.purchase(productId);
           switch (status) {
@@ -194,6 +211,10 @@ class BillingService {
           return await _confirmHuawei(
             await _huawei.invokeMapMethod<String, String>('owned'),
           );
+        case Store.amazon:
+          return await _confirmAmazon(
+            await _amazon.invokeMapMethod<String, String>('owned'),
+          );
         case Store.microsoft:
           final confirmed = await _confirmMicrosoft();
           return confirmed ?? await activeOnDevice();
@@ -220,6 +241,10 @@ class BillingService {
   Future<void> manage() async {
     if (Store.current == Store.appGallery) {
       await _huawei.invokeMethod<void>('manage');
+      return;
+    }
+    if (Store.current == Store.amazon) {
+      await _amazon.invokeMethod<void>('manage');
       return;
     }
     await launchUrl(
@@ -298,6 +323,16 @@ class BillingService {
   Future<bool> _confirmHuawei(Map<String, String>? record) async {
     if (record == null || (record['data'] ?? '').isEmpty) return false;
     final r = await _server('verify-huawei-purchase', record);
+    if (r['active'] != true) return false;
+    await AccessService.instance.reloadAccount();
+    return true;
+  }
+
+  /// [receipt] names the purchase and the Amazon account. The server asks
+  /// Amazon about it.
+  Future<bool> _confirmAmazon(Map<String, String>? receipt) async {
+    if (receipt == null || (receipt['receiptId'] ?? '').isEmpty) return false;
+    final r = await _server('verify-amazon-purchase', receipt);
     if (r['active'] != true) return false;
     await AccessService.instance.reloadAccount();
     return true;

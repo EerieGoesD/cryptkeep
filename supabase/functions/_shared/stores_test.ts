@@ -1,6 +1,7 @@
 // npx deno test --allow-env supabase/functions/_shared/stores_test.ts
 import { verifyHuaweiRecord } from "./huawei.ts";
 import { runningRecurrence } from "./microsoft_store.ts";
+import { runningReceipt } from "./amazon.ts";
 
 function check(what: string, ok: boolean) {
   if (!ok) throw new Error(what);
@@ -43,6 +44,23 @@ Deno.test("AppGallery records", async () => {
     check(`${name} not valid`, await run({ subIsvalid: false }) === null);
     check(`${name} junk`, await verifyHuaweiRecord(publicKey, "{}", "AAAA", algorithm) === null);
   }
+});
+
+Deno.test("Amazon receipts", () => {
+  const now = Date.now(), day = 86_400_000;
+  const good = {
+    productType: "SUBSCRIPTION", productId: "cryptkeep_pro", termSku: "cryptkeep_pro_yearly",
+    receiptId: "r1", cancelDate: null, renewalDate: now + 300 * day,
+  };
+  const run = (o: Record<string, unknown>) => runningReceipt({ ...good, ...o }, now);
+  check("good", run({})?.expiresAt.getTime() === good.renewalDate && run({})?.productId === "cryptkeep_pro_yearly");
+  check("ended", run({ cancelDate: now - day }) === null);
+  check("ends later", run({ cancelDate: now + 5 * day })?.expiresAt.getTime() === now + 5 * day);
+  check("renewal late", run({ renewalDate: now - day })?.expiresAt.getTime() === now + day);
+  check("grace", run({ renewalDate: now - day, gracePeriodEndDate: now + 9 * day })?.expiresAt.getTime() === now + 9 * day);
+  check("other product", run({ termSku: "coins" }) === null);
+  check("one-time", run({ productType: "ENTITLED" }) === null);
+  check("junk", runningReceipt({}, now) === null && runningReceipt(null, now) === null);
 });
 
 Deno.test("Microsoft recurrences", () => {

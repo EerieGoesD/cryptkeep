@@ -55,4 +55,7 @@ android/upload-keystore.jks
 # Huawei: files from AppGallery Connect, and the manifest written from them
 android/app/src/huawei/assets/agconnect-services.json
 android/app/src/huawei/AndroidManifest.xml
+
+# Amazon: the app's public key from the Amazon developer console
+android/app/src/amazon/assets/AppstoreAuthenticationKey.pem
 /android/build/

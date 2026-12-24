@@ -41,6 +41,16 @@ if (huawei) {
     )
 }
 
+// CRYPTKEEP_STORE=amazon makes the Amazon Appstore build (Fire tablets) the
+// same way, from src/amazon, with --dart-define=STORE=amazon.
+val amazon = System.getenv("CRYPTKEEP_STORE") == "amazon"
+if (amazon) {
+    // The app's public key from Amazon's console. Never in git.
+    val pemFile = file("src/amazon/assets/AppstoreAuthenticationKey.pem")
+    if (!pemFile.exists()) throw GradleException("Amazon build: put AppstoreAuthenticationKey.pem in ${pemFile.parentFile}")
+}
+val storeSource = if (huawei) "huawei" else if (amazon) "amazon" else "standard"
+
 android {
     namespace = "com.eerie.cryptkeep"
     compileSdk = flutter.compileSdkVersion
@@ -62,7 +72,8 @@ android {
         applicationId = "com.eerie.cryptkeep"
         // Android 10+. Required by flutter_autofill_service (the autofill
         // service API the app relies on is not available below SDK 29).
-        minSdk = 29
+        // Fire OS 7 tablets are on Android 9 (src/amazon/AndroidManifest.xml).
+        minSdk = if (amazon) 28 else 29
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -70,10 +81,10 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir(if (huawei) "src/huawei/kotlin" else "src/standard/kotlin")
-            if (huawei) assets.srcDir("src/huawei/assets")
+            kotlin.srcDir("src/$storeSource/kotlin")
+            if (huawei || amazon) assets.srcDir("src/$storeSource/assets")
         }
-        if (huawei) getByName("release") { manifest.srcFile("src/huawei/AndroidManifest.xml") }
+        if (huawei || amazon) getByName("release") { manifest.srcFile("src/$storeSource/AndroidManifest.xml") }
     }
 
     signingConfigs {
@@ -93,6 +104,7 @@ android {
                 "proguard-rules.pro",
             )
             if (huawei) proguardFiles("huawei-rules.pro")
+            if (amazon) proguardFiles("amazon-rules.pro")
             ndk {
                 debugSymbolLevel = "NONE"
             }
@@ -108,6 +120,7 @@ android {
 
 dependencies {
     if (huawei) implementation("com.huawei.hms:iap:6.13.0.300")
+    if (amazon) implementation("com.amazon.device:amazon-appstore-sdk:3.0.9")
 
     // Required by flutter_autofill_service: its FlutterAutofillService.onCreate
     // casts the tinylog provider to its own DynamicLevelLoggingProvider, which

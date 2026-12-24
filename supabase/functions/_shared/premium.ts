@@ -1,12 +1,13 @@
 // The one place Pro is written down.
 //
-// Money is taken in four different tills - the App Store, Google Play, the
-// Microsoft Store and Huawei AppGallery - but all four record the result here,
+// Money is taken in five different tills - the App Store, Google Play, the
+// Microsoft Store, Huawei AppGallery and the Amazon Appstore - but all five
+// record the result here,
 // on the user's account, in the same shape. Every app and the browser extension then
 // reads only that, which is what stops someone paying twice on a second
 // device.
 //
-// If you are adding a fifth till, call grantPremium from it. Do not write
+// If you are adding a sixth till, call grantPremium from it. Do not write
 // app_metadata by hand.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -15,6 +16,7 @@ export type PremiumSource =
   | "app_store"
   | "google_play"
   | "huawei"
+  | "amazon"
   // Not sold any more. Kept for app versions from before 1.0.1.
   | "stripe"
   | "microsoft_store";

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The autofill plugin asks for Android 10. Fire OS 7 tablets are on
+         Android 9 and have the same autofill service. -->
+    <uses-sdk tools:overrideLibrary="com.keevault.flutter_autofill_service" />
+    <uses-permission android:name="com.android.vending.BILLING" tools:node="remove" />
+    <!-- Amazon App Tester and the Amazon Appstore: Amazon asks for both. -->
+    <queries>
+        <package android:name="com.amazon.sdktestclient" />
+        <package android:name="com.amazon.venezia" />
+    </queries>
+    <application>
+        <receiver
+            android:name="com.amazon.device.iap.ResponseReceiver"
+            android:exported="true"
+            android:permission="com.amazon.inapp.purchasing.Permission.NOTIFY">
+            <intent-filter>
+                <action android:name="com.amazon.inapp.purchasing.NOTIFY" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

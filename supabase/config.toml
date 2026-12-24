@@ -433,6 +433,12 @@ verify_jwt = true
 import_map = "./functions/verify-huawei-purchase/deno.json"
 entrypoint = "./functions/verify-huawei-purchase/index.ts"
 
+[functions.verify-amazon-purchase]
+enabled = true
+verify_jwt = true
+import_map = "./functions/verify-amazon-purchase/deno.json"
+entrypoint = "./functions/verify-amazon-purchase/index.ts"
+
 [functions.verify-microsoft-store-purchase]
 enabled = true
 verify_jwt = true
